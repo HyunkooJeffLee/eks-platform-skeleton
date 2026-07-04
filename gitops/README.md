@@ -20,7 +20,7 @@ Argo CD **app-of-apps** 패턴으로 플랫폼 구성요소를 선언적으로 �
 ## 설계 포인트
 
 - **multi-source values.** `kube-prometheus-stack.yaml`은 차트는 Helm 리포에서, values는 이 Git 리포(`monitoring/`)에서 가져온다(`$values` ref). 관측 설정을 코드 리뷰 대상으로 만든다.
-- **ServerSideApply.** Karpenter/Prometheus Operator의 CRD는 매우 커서 client-side apply의 annotation 크기 한계에 걸린다. `ServerSideApply=true`로 회피한다.
+- **ServerSideApply.** Karpenter/Prometheus Operator의 CRD는 커서 client-side apply의 annotation 크기 한계에 걸린다. `ServerSideApply=true`로 회피한다.
 - **네임스페이스 정합성.** Karpenter는 `kube-system`에 설치한다 — Terraform Pod Identity association의 기본 대상 네임스페이스와 맞춘다.
 
 ## 알아둘 점
