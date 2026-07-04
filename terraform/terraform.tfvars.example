@@ -1,0 +1,13 @@
+# 실제 값으로 복사해서 사용: cp terraform.tfvars.example terraform.tfvars
+# terraform.tfvars 는 .gitignore 로 커밋 제외된다.
+
+region          = "ap-northeast-2"
+cluster_name    = "platform-eks"
+cluster_version = "1.33"
+vpc_cidr        = "10.0.0.0/16"
+
+tags = {
+  Project   = "eks-platform-skeleton"
+  ManagedBy = "terraform"
+  Owner     = "platform-team"
+}

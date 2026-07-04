@@ -1,0 +1,32 @@
+# Ingress — aws-load-balancer-controller가 이 리소스를 보고 ALB를 프로비저닝한다.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: web-api
+  namespace: default
+  annotations:
+    # 인터넷 향 ALB.
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    # 파드 IP로 직접 라우팅 → NodePort 홉/추가 SNAT 제거(지연 감소).
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP":80},{"HTTPS":443}]'
+    # HTTP는 HTTPS로 강제 리다이렉트.
+    alb.ingress.kubernetes.io/ssl-redirect: '443'
+    # ACM 인증서 ARN(플레이스홀더 — 실제 인증서 ARN으로 교체).
+    alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:ap-northeast-2:111122223333:certificate/PLACEHOLDER
+    # 대상 그룹 헬스체크 경로(파드의 readiness 경로와 일치시킴).
+    alb.ingress.kubernetes.io/healthcheck-path: /healthz
+    alb.ingress.kubernetes.io/tags: Environment=prod,Team=platform
+spec:
+  ingressClassName: alb
+  rules:
+    - host: api.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: web-api
+                port:
+                  number: 80

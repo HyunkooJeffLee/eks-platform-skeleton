@@ -1,0 +1,46 @@
+# Karpenter EC2NodeClass — 노드의 AWS 레벨 설정(AMI, IAM, 서브넷, 디스크, IMDS).
+# API: karpenter.k8s.aws/v1 (Karpenter v1.x GA 스키마)
+apiVersion: karpenter.k8s.aws/v1
+kind: EC2NodeClass
+metadata:
+  name: default
+spec:
+  # v1부터 amiSelectorTerms 는 필수. alias 를 쓰면 amiFamily 는 자동 추론된다.
+  # AL2023 = EKS 최신 표준 AMI(cgroup v2, 최신 커널).
+  amiSelectorTerms:
+    - alias: al2023@latest
+
+  # 노드에 부여할 IAM 롤 이름.
+  # terraform output `karpenter_node_iam_role_name` 값으로 교체한다(플레이스홀더).
+  role: "KarpenterNode-platform-eks"
+
+  # 서브넷/보안그룹을 태그로 발견한다.
+  # terraform 에서 프라이빗 서브넷과 노드 보안그룹에 karpenter.sh/discovery 태그를 붙였다.
+  subnetSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: "platform-eks"
+  securityGroupSelectorTerms:
+    - tags:
+        karpenter.sh/discovery: "platform-eks"
+
+  # gp3 루트 볼륨: 암호화 강제, IOPS/throughput 상향으로 이미지 풀 지연을 줄인다.
+  blockDeviceMappings:
+    - deviceName: /dev/xvda
+      ebs:
+        volumeSize: 50Gi
+        volumeType: gp3
+        iops: 3000
+        throughput: 125
+        encrypted: true
+        deleteOnTermination: true
+
+  # IMDSv2 강제(토큰 필수) + hop-limit 1 → 파드가 노드 크리덴셜을 IMDS로 탈취하는 경로 차단.
+  # 파드 권한은 IMDS가 아니라 EKS Pod Identity로 부여하므로 hop-limit 1로 충분하다.
+  metadataOptions:
+    httpEndpoint: enabled
+    httpTokens: required
+    httpPutResponseHopLimit: 1
+
+  tags:
+    karpenter.sh/discovery: "platform-eks"
+    ManagedBy: "karpenter"

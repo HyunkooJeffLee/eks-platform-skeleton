@@ -1,0 +1,66 @@
+# Karpenter NodePool — 스케줄 불가 파드에 맞춰 노드를 즉시 프로비저닝한다.
+# API: karpenter.sh/v1 (Karpenter v1.x GA 스키마)
+apiVersion: karpenter.sh/v1
+kind: NodePool
+metadata:
+  name: default
+spec:
+  template:
+    metadata:
+      labels:
+        pool: default
+    spec:
+      # v1부터 nodeClassRef 는 apiVersion 대신 group 을 쓴다.
+      nodeClassRef:
+        group: karpenter.k8s.aws
+        kind: EC2NodeClass
+        name: default
+
+      # 노드는 30일 뒤 강제 교체 → 최신 AMI/커널 패치 반영(drift 방지).
+      expireAfter: 720h
+      # 드레이닝이 24시간을 넘기면 강제 종료 → 과도한 PDB로 인한 무한 대기 차단.
+      terminationGracePeriod: 24h
+
+      requirements:
+        - key: kubernetes.io/arch
+          operator: In
+          values: ["amd64"]
+        - key: kubernetes.io/os
+          operator: In
+          values: ["linux"]
+        # 스팟 우선 + 온디맨드 폴백(비용과 가용성의 균형).
+        - key: karpenter.sh/capacity-type
+          operator: In
+          values: ["spot", "on-demand"]
+        # 타입을 하나로 고정하지 않고 계열/세대/코어수를 넓게 열어
+        # 스팟 풀 다양성을 확보한다(중단·용량부족 위험 분산).
+        - key: karpenter.k8s.aws/instance-category
+          operator: In
+          values: ["c", "m", "r"]
+        - key: karpenter.k8s.aws/instance-generation
+          operator: Gt
+          values: ["5"] # 6세대 이상만
+        - key: karpenter.k8s.aws/instance-cpu
+          operator: In
+          values: ["2", "4", "8", "16"]
+
+  disruption:
+    # 비어 있거나 활용도가 낮은 노드를 통합해 비용을 줄인다.
+    consolidationPolicy: WhenEmptyOrUnderutilized
+    consolidateAfter: 1m
+    budgets:
+      # 평상시엔 한 번에 최대 10%만 교체 → 대량 중단으로 인한 영향 최소화.
+      - nodes: "10%"
+      # 업무 시간(평일 KST 09-18시)에는 통합을 아예 멈춰 흔들림을 없앤다.
+      # schedule 은 UTC 기준: 00:00 UTC == 09:00 KST, 이후 9시간 유지.
+      - nodes: "0"
+        schedule: "0 0 * * mon-fri"
+        duration: 9h
+
+  # 계정/클러스터 폭주를 막는 상한선.
+  limits:
+    cpu: "1000"
+    memory: 1000Gi
+
+  # 여러 NodePool이 있을 때 이 풀을 우선 선택.
+  weight: 10

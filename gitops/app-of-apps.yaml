@@ -1,0 +1,27 @@
+# app-of-apps 루트 Application.
+# 이 하나만 Argo CD에 등록하면 gitops/apps/ 아래의 모든 플랫폼 구성요소가 따라 배포된다.
+# API: argoproj.io/v1alpha1
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: platform-bootstrap
+  namespace: argocd
+  # 루트 앱 삭제 시 자식 Application도 함께 정리되도록 finalizer 설정.
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/example-org/eks-platform-skeleton.git
+    targetRevision: main
+    # 이 경로의 Application 목록이 곧 '설치된 플랫폼 구성요소'의 단일 진실원본.
+    path: gitops/apps
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true # Git에서 제거되면 클러스터에서도 제거
+      selfHeal: true # 수동 변경(drift)을 Git 상태로 되돌림
+    syncOptions:
+      - CreateNamespace=true

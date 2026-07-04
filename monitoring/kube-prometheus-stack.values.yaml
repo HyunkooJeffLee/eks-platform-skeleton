@@ -1,0 +1,62 @@
+# kube-prometheus-stack Helm values.
+# 스켈레톤이므로 운영에 실제로 중요한 항목만 명시하고 나머지는 차트 기본값에 맡긴다.
+
+# CRD는 차트가 설치하되, GitOps에서는 ServerSideApply와 함께 관리.
+crds:
+  enabled: true
+
+prometheus:
+  prometheusSpec:
+    # 로컬 리텐션은 스토리지와의 트레이드오프. 장기 보관은 원격 쓰기(AMP/Thanos)로 분리한다.
+    retention: 15d
+    retentionSize: 40GB
+
+    # 차트 밖(워크로드 리포 등)에서 만든 ServiceMonitor/PodMonitor/Rule도 수집하도록
+    # 기본 라벨 셀렉터 제약을 푼다. (Nil=Helm 라벨 강제 안 함)
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+
+    # 데이터 영속화: EBS gp3 동적 프로비저닝.
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: gp3
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 50Gi
+
+    resources:
+      requests:
+        cpu: 500m
+        memory: 2Gi
+      limits:
+        memory: 3Gi # CPU limit 생략(스로틀링 방지), 메모리는 상한으로 노드 보호
+
+alertmanager:
+  alertmanagerSpec:
+    storage:
+      volumeClaimTemplate:
+        spec:
+          storageClassName: gp3
+          accessModes: ["ReadWriteOnce"]
+          resources:
+            requests:
+              storage: 5Gi
+
+grafana:
+  # 관리자 비밀번호는 여기에 두지 않는다.
+  # 실제로는 External Secrets/SSM으로 주입하거나 OIDC SSO로 로그인.
+  admin:
+    existingSecret: grafana-admin # 배포 시 별도 생성(플레이스홀더)
+  defaultDashboardsEnabled: true
+  persistence:
+    enabled: true
+    storageClassName: gp3
+    size: 5Gi
+
+# EKS에서 kube-proxy 메트릭 엔드포인트가 기본 노출되지 않아 스크레이프가 실패하는 경우가 있다.
+# 불필요한 target down 알림 노이즈를 줄이려 끈다(필요 시 metricsBindAddress 설정 후 활성화).
+kubeProxy:
+  enabled: false

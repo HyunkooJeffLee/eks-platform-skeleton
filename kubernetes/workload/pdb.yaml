@@ -1,0 +1,16 @@
+# PodDisruptionBudget — 자발적 중단(노드 드레이닝, Karpenter 통합, 롤링 업데이트) 시
+# 최소 가용 파드 수를 보장한다.
+# API: policy/v1
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: web-api
+  namespace: default
+spec:
+  # maxUnavailable=1: 한 번에 한 파드만 내려가게 허용.
+  # minAvailable을 레플리카 수와 같게(예: 100%) 두면 노드 통합이 영원히 막히므로
+  # 항상 '통합이 진행될 여지'를 남기는 maxUnavailable 방식을 택했다.
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: web-api

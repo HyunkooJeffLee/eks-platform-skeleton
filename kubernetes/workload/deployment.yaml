@@ -1,0 +1,109 @@
+# 샘플 워크로드 Deployment + Service.
+# 프로덕션 파드가 갖춰야 할 기본기(리소스 경계, 프로브, 보안 컨텍스트, 분산 배치)를 담았다.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web-api
+  namespace: default
+  labels:
+    app.kubernetes.io/name: web-api
+spec:
+  # 초기값일 뿐 실제 레플리카는 HPA가 관리한다.
+  # (Argo CD selfHeal이 이 값으로 되돌리지 않도록 hpa.yaml과 함께 운용하고,
+  #  필요 시 이 필드를 Argo가 무시하도록 ignoreDifferences 설정)
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: web-api
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: web-api
+    spec:
+      # 파드 레벨 보안: 비루트 실행 + seccomp 기본 프로파일.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      # 노드/AZ에 고르게 분산해 단일 장애점을 제거.
+      # ScheduleAnyway: 분산이 이상적이지 않아도 스케줄은 막지 않아 가용성을 우선.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: web-api
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: web-api
+      containers:
+        - name: web-api
+          image: public.ecr.aws/nginx/nginx:1.27 # 예시 이미지. 실제는 사설 레지스트리로 교체.
+          ports:
+            - name: http
+              containerPort: 8080
+          # 메모리는 requests=limits로 고정해 OOM 예측성을 확보.
+          # CPU limit은 생략: 스로틀링보다 버스트 허용이 지연에 유리(용량은 Karpenter가 확보).
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 256Mi
+          # 컨테이너 보안: 권한 상승 차단, 루트 FS 읽기 전용, 모든 리눅스 캡 제거.
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          # 준비 전에는 트래픽을 받지 않는다.
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          # 데드락 등 회복 불능 상태 감지 시 재시작.
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          # 느린 기동 보호: startup 성공 전까지 liveness를 유예(최대 60초).
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            failureThreshold: 12
+            periodSeconds: 5
+          # readOnlyRootFilesystem 이므로 쓰기 경로는 emptyDir로 명시적으로 연다.
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web-api
+  namespace: default
+  labels:
+    app.kubernetes.io/name: web-api
+spec:
+  type: ClusterIP # 외부 노출은 Ingress(ALB)가 담당
+  selector:
+    app.kubernetes.io/name: web-api
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

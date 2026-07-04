@@ -1,0 +1,30 @@
+# KEDA — 이벤트 드리븐 파드 오토스케일러.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: keda
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://kedacore.github.io/charts
+    chart: keda
+    targetRevision: 2.20.1 # 배포 전 최신 stable 확인(Renovate 권장).
+    helm:
+      values: |
+        # 소규모 시작. 트리거/메트릭 부하에 따라 조정.
+        resources:
+          operator:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: keda
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      - ServerSideApply=true

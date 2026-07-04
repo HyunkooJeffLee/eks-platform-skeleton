@@ -1,0 +1,32 @@
+# kube-prometheus-stack — Prometheus/Alertmanager/Grafana 일괄 설치.
+# 차트는 Helm 리포에서, values는 이 Git 리포에서 가져오는 multi-source 패턴.
+# (values를 코드 리포에 두면 리뷰/PR로 관측 설정을 관리할 수 있다.)
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kube-prometheus-stack
+  namespace: argocd
+spec:
+  project: default
+  sources:
+    - repoURL: https://prometheus-community.github.io/helm-charts
+      chart: kube-prometheus-stack
+      targetRevision: 87.5.1 # 배포 전 최신 stable 확인(Renovate 권장).
+      helm:
+        valueFiles:
+          # $values 는 아래 ref=values 소스(이 Git 리포)를 가리킨다.
+          - $values/monitoring/kube-prometheus-stack.values.yaml
+    - repoURL: https://github.com/example-org/eks-platform-skeleton.git
+      targetRevision: main
+      ref: values
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      # Prometheus Operator CRD가 매우 커서 서버사이드 적용이 필요.
+      - ServerSideApply=true

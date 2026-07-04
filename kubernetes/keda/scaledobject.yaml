@@ -1,0 +1,39 @@
+# KEDA ScaledObject — Prometheus 지표 기반 이벤트 드리븐 오토스케일링.
+# API: keda.sh/v1alpha1
+#
+# 주의: KEDA는 내부적으로 대상 Deployment에 대한 HPA를 자동 생성/관리한다.
+# 따라서 같은 Deployment에 별도의 HorizontalPodAutoscaler를 함께 두면 충돌한다.
+# (이 예시의 대상 checkout-consumer 는 workload/hpa.yaml 의 web-api 와 다른 워크로드다.)
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: checkout-consumer
+  namespace: default
+spec:
+  scaleTargetRef:
+    name: checkout-consumer # 대상 Deployment
+
+  minReplicaCount: 2 # 상시 최소 2대(가용성 확보)
+  maxReplicaCount: 20
+  cooldownPeriod: 300 # 마지막 트리거 후 5분 유지 뒤 축소 → 플래핑 방지
+  pollingInterval: 30 # 30초마다 지표 조회
+
+  advanced:
+    horizontalPodAutoscalerConfig:
+      behavior:
+        scaleUp:
+          stabilizationWindowSeconds: 0 # 스케일 업은 즉시 반응
+        scaleDown:
+          stabilizationWindowSeconds: 300 # 스케일 다운은 보수적으로
+
+  triggers:
+    # CPU/메모리로는 못 잡는 '요청 적체' 같은 선행 지표로 미리 확장한다.
+    - type: prometheus
+      metadata:
+        serverAddress: http://kube-prometheus-stack-prometheus.monitoring.svc:9090
+        # 파드당 처리 중 요청 수가 임계치를 넘으면 확장(레디 파드 수로 정규화).
+        query: |
+          sum(rate(http_requests_total{service="checkout-consumer"}[1m]))
+          / sum(kube_deployment_status_replicas_ready{deployment="checkout-consumer"})
+        threshold: "50"
+        activationThreshold: "5" # 이 값 미만이면 유휴로 간주(단, minReplicaCount는 유지)

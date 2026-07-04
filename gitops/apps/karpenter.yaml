@@ -1,0 +1,39 @@
+# Karpenter 컨트롤러 — 공식 OCI Helm 차트로 설치.
+# IAM 롤/노드 롤/SQS 큐는 Terraform이 미리 만든다(terraform/main.tf 의 karpenter 모듈).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: karpenter
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: public.ecr.aws/karpenter
+    chart: karpenter
+    targetRevision: 1.12.1 # v1.x GA. 배포 전 최신 stable 확인(Renovate 권장).
+    helm:
+      values: |
+        # 컨트롤러 자신은 관리형 시스템 노드에서 돌린다(순환 부트스트랩 회피).
+        nodeSelector:
+          workload-type: system
+        settings:
+          clusterName: platform-eks
+          # 스팟 중단 2분 전 알림을 소비하는 SQS 큐.
+          # = terraform output karpenter_interruption_queue_name
+          interruptionQueue: Karpenter-platform-eks
+        # 컨트롤러 권한은 Pod Identity로 부여되므로(terraform association),
+        # 서비스 어카운트에 IAM 롤 annotation을 달지 않는다. 이름만 맞춘다.
+        serviceAccount:
+          name: karpenter
+  destination:
+    server: https://kubernetes.default.svc
+    # Terraform pod identity association의 기본 대상 네임스페이스와 일치.
+    namespace: kube-system
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=true
+      # 대형 CRD의 metadata.annotations 크기 한계를 피하려 서버사이드 적용.
+      - ServerSideApply=true
